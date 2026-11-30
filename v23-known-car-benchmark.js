@@ -4,7 +4,7 @@
 */
 (function(){
 'use strict';
-const MOON={lat:26.6249982,lng:-80.2276219};
+const MOON={lat:26.6249587,lng:-80.2275678};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function insideWaterFeature(f,p){
   const rings=(f?.waterBoundaryGeometry?.rings||[]).filter(r=>Array.isArray(r)&&r.length>2);if(window.__aquaWaterSafetyHealthy!==true||!rings.length||f.waterBoundaryIsFlowline)return false;
