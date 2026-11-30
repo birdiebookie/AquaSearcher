@@ -46,10 +46,10 @@ function usableWater(f){
  const type=String(f.ftype||'').toLowerCase(),name=String(f.name||'').toLowerCase();
  if(/fountain|swimming pool|ornamental pond|decorative pond|splash pad|drinking water|water point|watering place/.test(name))return false;
  if(/drainageway|ditch|drain/.test(name+' '+type)&&(f.access||0)<85)return false;
- // Keep every real mapped pond at least 25 ft across. Width is now measured
+ // Keep mapped water at least 30 ft wide and 40 ft long. Width is measured
  // perpendicular to the polygon's orientation, so diagonal ponds are not
  // accidentally discarded by an axis-aligned bounding box.
- if(!Number.isFinite(f.waterWidthFt)||f.waterWidthFt<40)return false;
+ if(!Number.isFinite(f.waterWidthFt)||f.waterWidthFt<30)return false;
   if(!Number.isFinite(f.waterLengthFt)||f.waterLengthFt<40)return false;
  const rawName=String(f._osmTags?.name||f.name||'').trim();
  const realName=!!rawName&&!/^(unnamed|unknown|river)$/i.test(rawName);
