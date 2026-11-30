@@ -54,6 +54,18 @@ function anomalyScore(f){
   const h=f.hist||{};
   return clamp(Math.max(Number(h.heroScore)||0,Number(h.changeConfidence)||0,Number(h.best)||0,Number(f.historicalChange)||0,Number(f.changeScore)||0));
 }
+window.aquaScoreFinding=function(f){
+  if(!f||f.isPinTest||f.accessPoint)return f;
+  const a=accessScore(f),h=anomalyScore(f);
+  f.accessPriorityScore=a.score;f.anomalyPriorityScore=h;
+  f.priority=clamp((a.score+h)/2);
+  f.accessType=a.type||f.accessType||'none';
+  f.accessDistanceFt=a.distanceFt??f.accessDistanceFt??null;
+  f.priorityRule='Equal weighting: access 50% + historical anomaly 50% after water qualification';
+  f.priorityBreakdown={access:a.score,anomaly:h,accessType:a.type,accessDistanceFt:a.distanceFt,accessName:a.name};
+  f.label=f.priority>=80?'HIGH':f.priority>=55?'MEDIUM':'LOW';
+  return f;
+};
 function applyRules(){
   const arr=window.__aquaFindings||window.findings;
   if(!Array.isArray(arr)||!arr.length)return false;
@@ -108,6 +120,18 @@ function install(){
     applyRules();
     setTimeout(applyRules,700);
     setTimeout(applyRules,1800);
+    // After qualification and equal-weight ranking, scan the top five water
+    // targets for vehicles. The detector itself enforces mapped-water boundaries.
+    try{
+      const catalog=await window.getCatalog();
+      const releases=window.releases(catalog);
+      const targets=(window.__aquaFindings||[]).filter(validWater).sort((a,b)=>b.priority-a.priority).slice(0,5);
+      for(let i=0;i<targets.length;i++){
+        if($('scan'))$('scan').textContent='Priority 4 vehicle detection: target '+(i+1)+'/'+targets.length;
+        try{await window.vehicleScan(targets[i],releases,true)}catch(e){console.warn('Priority 4 vehicle scan',e)}
+      }
+      applyRules();
+    }catch(e){console.warn('Priority 4 detector queue unavailable',e)}
     return result;
   };
   window.aquaSearcherRules={apply:applyRules,version:'40x30-access50-anomaly50'};
