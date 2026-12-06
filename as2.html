@@ -48,7 +48,7 @@ button{font-size:1.05rem;padding:12px 14px;border-radius:8px;border:0;cursor:poi
 </style>
 </head>
 <body>
-<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.6</small></h1><span>Where could the car have gone into the water?</span></header>
+<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.7</small></h1><span>Where could the car have gone into the water?</span></header>
 <main>
 <aside id="form">
   <label for="seen">Last seen (address or lat, lng)</label>
@@ -187,7 +187,7 @@ function thin(coords,maxPts){if(coords.length<=maxPts)return coords;const s=Math
 async function weather(p,date){if(!date)return null;try{
   const j=await getJSON('https://archive-api.open-meteo.com/v1/archive?latitude='+p.lat+'&longitude='+p.lng+'&start_date='+date+'&end_date='+date+'&daily=precipitation_sum,snowfall_sum,temperature_2m_min,temperature_2m_max,sunrise,sunset&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=auto');
   const d=j.daily;return{rain:d.precipitation_sum[0],snow:d.snowfall_sum[0],lo:d.temperature_2m_min[0],hi:d.temperature_2m_max[0],rise:(d.sunrise[0]||'').slice(11),set:(d.sunset[0]||'').slice(11)}}catch(e){return null}}
-async function elev(lat,lng){try{const j=await getJSON('https://epqs.nationalmap.gov/v1/json?x='+lng+'&y='+lat+'&units=Feet&output=json',{},1);const v=+j.value;return isFinite(v)&&v>-1000?v:null}catch(e){return null}}
+async function elev(lat,lng){try{const j=await getJSON('https://epqs.nationalmap.gov/v1/json?x='+lng+'&y='+lat+'&units=Feet&output=json',{signal:AbortSignal.timeout(5000)},1);const v=+j.value;return isFinite(v)&&v>-1000?v:null}catch(e){return null}}
 /* ================= PHOTO HISTORY ================= */
 const NAIP='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer';
 const WAYCFG='https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json';
@@ -215,7 +215,9 @@ async function photoHistory(c,i){$('hist').style.display='block';$('histgrid').i
   // Esri Wayback distinct photos
   try{const frames=await esriFrames(c,(k,n,f)=>st('Checking Esri photo dates '+k+'/'+n+' · '+f+' different photos so far…'));
     frames.forEach(f=>ext.push({d:f.d,el:f.el,cap:'<b>Esri</b> '+f.d+(f.to!==f.d?' → '+f.to:'')}))}catch(e){}
+  try{const cl=await wayFrame({url:'https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{level}/{row}/{col}'},c.lat,c.lng,19);if(cl)ext.push({d:'9999',el:cl,cap:'<b>Esri Clarity</b> (sharpest current photo)'})}catch(e){}
   ext.sort((a,b)=>a.d<b.d?-1:1);ext.forEach(x=>addFig(x.el,x.cap));
+  const tip=document.createElement('p');tip.className='hint';tip.style.width='100%';tip.innerHTML='<b>Older cases:</b> the free photos above can miss a car under dark water. Google Earth Pro often has clearer older photos: click <b>🌎 Google Earth Pro file</b> in the results, open it in Google Earth Pro, then click the clock (Historical Imagery) and slide back to the years the car was missing.';$('histgrid').appendChild(tip);
   st(ext.length?ext.length+' photos, oldest first. Click any photo to enlarge it. The red box (Esri) or center (NAIP) is the spot.':'No photos could be loaded for this spot.')}
 /* ================= PHOTO ANOMALY CHECK ================= */
 async function esriFrames(c,onp){const rs=await wayback();let z=19;
@@ -323,7 +325,7 @@ async function run(){
     status('Scoring every place a road comes near water…');
     const cands=AS.findCandidates({roads,water,rails,ramps,deadEnds,maxD:60,far:120,buildings:nB?blds:null});window.__AS2ctx={rings:wRings};
     status('Checking the drop from road to water for the top spots (USGS elevation)…');
-    for(const c of cands.slice(0,15)){const ll=P.b(c.p[0],c.p[1]);c.lat=ll[0];c.lng=ll[1];c.elev=await elev(ll[0],ll[1])}
+    await Promise.all(cands.slice(0,15).map(async c=>{const ll=P.b(c.p[0],c.p[1]);c.lat=ll[0];c.lng=ll[1];c.elev=await elev(ll[0],ll[1])}));
     cands.forEach(c=>{if(c.lat==null){const ll=P.b(c.p[0],c.p[1]);c.lat=ll[0];c.lng=ll[1]}});
     const wx=await weather(A,$('date').value);
     if(wx)$('weather').innerHTML='<b>That day ('+$('date').value+'):</b> low '+Math.round(wx.lo)+'°F, high '+Math.round(wx.hi)+'°F · rain '+(wx.rain??0)+' in'+(wx.snow?' · snow '+wx.snow+' in':'')+' · sunset '+wx.set+(wx.lo<=32&&(wx.rain>0||wx.snow>0)?'<br><b>Icy conditions likely.</b>':wx.rain>=.25?'<br><b>Wet roads that day.</b>':'');
@@ -334,7 +336,7 @@ async function run(){
   finally{$('go').disabled=false}}
 function links(c){const ll=c.lat.toFixed(6)+','+c.lng.toFixed(6);
   return'<a target="_blank" href="https://earth.google.com/web/@'+ll+',60a,250d,35y,0h,0t,0r">Google Earth</a><a target="_blank" href="https://livingatlas.arcgis.com/wayback/#mapCenter='+c.lng.toFixed(6)+'%2C'+c.lat.toFixed(6)+'%2C19">Esri Wayback</a><a target="_blank" href="https://www.google.com/maps/@'+ll+',60m/data=!3m1!1e3">Google Maps</a>'}
-function render(cands,P){markers.forEach(m=>layer.removeLayer(m));markers=[];if(window.__truthM){layer.removeLayer(window.__truthM);window.__truthM=null}const box=$('results');let h='<h2 style="margin-top:0">Top entry points</h2><button class="small" onclick="window.print()">Print report</button><button class="small" id="csv">Download CSV</button><br><button class="small" id="anom" style="background:#1f7fb8;color:#fff">📷 Check photos for changes (top 15)</button>';
+function render(cands,P){markers.forEach(m=>layer.removeLayer(m));markers=[];if(window.__truthM){layer.removeLayer(window.__truthM);window.__truthM=null}const box=$('results');let h='<h2 style="margin-top:0">Top entry points</h2><button class="small" onclick="window.print()">Print report</button><button class="small" id="csv">Download CSV</button><button class="small" id="kml">🌎 Google Earth Pro file (top 25)</button><br><button class="small" id="anom" style="background:#1f7fb8;color:#fff">📷 Check photos for changes (top 15)</button>';
   const tq=$('truth').value.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
   if(tq){const t=P.f(+tq[1],+tq[2]);let bi=-1,bd=Infinity;cands.forEach((c,i)=>{const d=AS.dist(c.p,t);if(d<bd){bd=d;bi=i}});
     window.__truthM=L.marker([+tq[1],+tq[2]]).bindTooltip('Known car location').addTo(layer);
@@ -353,6 +355,10 @@ function render(cands,P){markers.forEach(m=>layer.removeLayer(m));markers=[];if(
   box.innerHTML=h;$('anom').onclick=()=>anomalyAll(cands,P);box.querySelectorAll('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();const k=+a.dataset.go;focus(k);const el=$('c'+k);if(el)el.scrollIntoView({behavior:'smooth',block:'center'})});shown.forEach((c,i)=>$('c'+i).onclick=e=>{if(e.target.dataset.hist!=null){e.stopPropagation();photoHistory(c,i);return}if(e.target.tagName!=='A')focus(i)});
   $('csv').onclick=()=>{const rows=[['rank','score','type','road','lat','lng','feet_from_water','water','can_hide','reasons','photo_check']].concat(cands.map((c,i)=>[i+1,c.score,c.kind,c.road,c.lat.toFixed(6),c.lng.toFixed(6),Math.round(c.d*3.281),c.water.name||c.water.type,c.water.hide,c.why.join('; '),c.anom?c.anom.text:'']));
     const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='AS1-entry-points.csv';a.click()};
+  $('kml').onclick=()=>{const esc=v=>String(v??'').replace(/[<>&]/g,ch=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[ch]));
+    const pm=cands.slice(0,25).map((c,i)=>'<Placemark><name>#'+(i+1)+' ('+c.score+')</name><description>'+esc((c.road||'')+' · '+c.kind+' · '+c.why.join('; '))+'</description><Point><coordinates>'+c.lng.toFixed(6)+','+c.lat.toFixed(6)+',0</coordinates></Point></Placemark>').join('');
+    const kml='<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>AquaSearcher top 25</name>'+pm+'</Document></kml>';
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([kml],{type:'application/vnd.google-earth.kml+xml'}));a.download='AquaSearcher-top25.kml';a.click()};
   window.__AS1=cands}
 function focus(i){const c=window.__AS1[i];map.setView([c.lat,c.lng],18);document.querySelectorAll('.cand').forEach(e=>e.classList.remove('on'));const el=$('c'+i);el.classList.add('on');el.scrollIntoView({block:'nearest'})}
 $('go').onclick=run;$('histclose').onclick=()=>{$('hist').style.display='none'};
