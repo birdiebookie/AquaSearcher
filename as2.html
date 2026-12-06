@@ -48,7 +48,7 @@ button{font-size:1.05rem;padding:12px 14px;border-radius:8px;border:0;cursor:poi
 </style>
 </head>
 <body>
-<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.7</small></h1><span>Where could the car have gone into the water?</span></header>
+<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.8-test</small></h1><span>Where could the car have gone into the water?</span></header>
 <main>
 <aside id="form">
   <label for="seen">Last seen (address or lat, lng)</label>
@@ -126,7 +126,7 @@ AS.findCandidates=function(o){
       else if(w&&w.d>15&&o.buildings&&AS.blocked(o.buildings,s[i],w.q))w=null;
       if(w){const turn=Math.max(AS.turn(s,i,3),AS.turn(s,i,6)*.8);
         const cand={p:s[i],d:w.d,w:w.item,turn,open:!!w.open,onRoute:road.onRoute,road:road.name,hw:road.hw,kind:w.d<4?'crosses water':w.open?'open ground to water':'road near water'};
-        if(!run)run=cand;else{const mt=Math.max(run.turn,turn);if(cand.d<run.d){run=cand}run.turn=mt}}
+        if(!run){run=cand;run.n=1}else{const mt=Math.max(run.turn,turn),n=run.n+1;if(cand.d<run.d){run=cand}run.turn=mt;run.n=n}}
       else if(run){raw.push(run);run=null}}
     if(run)raw.push(run)}
   for(const r of o.ramps){const w=AS.nearest(o.water,[r[0],r[1]],80);raw.push({p:[r[0],r[1]],d:w?w.d:30,w:w?w.item:null,turn:0,ramp:true,road:r[2]||'boat ramp',kind:'boat ramp'})}
@@ -138,6 +138,9 @@ AS.findCandidates=function(o){
     if(c.ramp){s+=18;why.push('boat ramp: easy to drive in by mistake')}
     if(c.onRoute){s+=10;why.push('on the likely route')}
     if(c.hw==='track'&&!c.ramp){s-=10;why.push('dirt or farm track (less likely)')}
+    if(/^(residential|unclassified|living_street|tertiary|secondary|primary|trunk)(_link)?$/.test(c.hw||'')&&!c.ramp){s+=6;why.push('public street (regular traffic)')}
+    else if(c.hw==='service'&&!c.ramp){s-=6;why.push('driveway, parking or service lane (less traffic)')}
+    if(c.n>=8){const fr=Math.min(10,(c.n-5)*.5);s+=fr;why.push('runs beside the water for about '+Math.round(c.n*10*3.281/50)*50+' ft')}
     if(c.d<4&&!c.ramp){why.push('road crosses water (bridge or causeway)');s-=5}
     const rail=o.rails?AS.nearest(o.rails,c.p,20):null;if(rail){s-=20;why.push('guardrail mapped nearby')}
     const wi=c.w||{hide:50,why:[],name:''};s+=wi.hide*.25;
