@@ -272,6 +272,14 @@ async function photoHistory(c,i){$('hist').style.display='block';$('histgrid').i
       im.src=ly.url+(ly.kind==='img'?'/exportImage':'/export')+'?bbox='+(c.lng-dg)+','+(c.lat-dl)+','+(c.lng+dg)+','+(c.lat+dl)+'&bboxSR=4326&imageSR=3857&size=600,600&format=jpg&f=image';
       im.onerror=()=>{const f=im.closest('figure');if(f)f.remove()};
       ext.push({d:String(ly.y),el:im,cap:'<b>'+src.name+' '+ly.y+'</b>'+(ly.note?' · '+ly.note:'')+' · spot is the center'})}}
+  // v2.9: every USDA NAIP flight since 2010, nationwide, with the real date it was flown (Microsoft Planetary Computer, free)
+  try{st('Looking up every USDA NAIP flight since 2010…');
+    const r=await fetch('https://planetarycomputer.microsoft.com/api/stac/v1/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({collections:['naip'],intersects:{type:'Point',coordinates:[c.lng,c.lat]},limit:60}),signal:AbortSignal.timeout(12000)});
+    const j=await r.json(),seenD=new Set(),h=45,dl=h/111320,dg=h/(111320*Math.cos(c.lat*Math.PI/180));
+    for(const f of (j.features||[])){const d=String(f.properties.datetime||'').slice(0,10);if(!d||seenD.has(d))continue;seenD.add(d);
+      const im=document.createElement('img');im.crossOrigin='anonymous';im.onerror=()=>{const fg=im.closest('figure');if(fg)fg.remove()};
+      im.src='https://planetarycomputer.microsoft.com/api/data/v1/item/crop/'+(c.lng-dg)+','+(c.lat-dl)+','+(c.lng+dg)+','+(c.lat+dl)+'/600x600.jpg?collection=naip&item='+encodeURIComponent(f.id)+'&assets=image&asset_bidx=image%7C1%2C2%2C3';
+      ext.push({d,el:im,cap:'<b>USDA NAIP</b> flown '+d+' · '+(f.properties.gsd||'?')+' m pixels · spot is the center'})}}catch(e){}
   // Esri Wayback distinct photos
   try{const frames=await esriFrames(c,(k,n,f)=>st('Checking Esri photo dates '+k+'/'+n+' · '+f+' different photos so far…'));
     frames.forEach(f=>ext.push({d:f.d,el:f.el,cap:'<b>Esri</b> '+f.d+(f.to!==f.d?' → '+f.to:'')}))}catch(e){}
