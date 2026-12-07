@@ -48,7 +48,7 @@ button{font-size:1.05rem;padding:12px 14px;border-radius:8px;border:0;cursor:poi
 </style>
 </head>
 <body>
-<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.9</small></h1><span>Where could the car have gone into the water?</span></header>
+<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.10</small></h1><span>Where could the car have gone into the water?</span></header>
 <main>
 <aside id="form">
   <label for="seen">Last seen (address or lat, lng)</label>
@@ -237,6 +237,19 @@ const LOCAL_AERIALS=[
  {name:'Ohio statewide',box:[38.4,-84.83,42.0,-80.5],layers:[
    {y:'1988-1999',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/USGS_DOQQ_MOS_1988_to_1999/MapServer',kind:'map',note:'USGS black and white, 1 m'},
    {y:'2006-2007',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/OSIP_MOS_2006/MapServer',kind:'map',note:'OSIP color'}]},
+ {name:'Kentucky statewide',box:[36.49,-89.58,39.15,-81.96],layers:[
+   {y:'1990s',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_DOQ_BW_PHASE1_1M/ImageServer',kind:'img',note:'USGS black and white, 1 m'},
+   {y:'1990s',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_DOQ_BW_PHASE2_1M/ImageServer',kind:'img',note:'USGS black and white, 1 m'},
+   {y:'2004',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_NAIP_2004_1M/ImageServer',kind:'img'},
+   {y:'2006',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_NAIP_2006_2FT/ImageServer',kind:'img'},
+   {y:'2008',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_NAIP_2008_1M/ImageServer',kind:'img'},
+   {y:'2012-2014',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_KYAPED_Imagery_WGS84WM/ImageServer',kind:'img',note:'6 in to 1 ft'},
+   {y:'2019-2022',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_KYAPED_Phase2_6IN_WGS84WM/ImageServer',kind:'img',note:'6 in'},
+   {y:'2022-2024',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_KYAPED_Phase3_3IN_WGS84WM/ImageServer',kind:'img',note:'3 in, very sharp'}]},
+ {name:'North Carolina',box:[33.8,-84.33,36.6,-75.4],layers:[
+   {y:'1993-1995',url:'https://services.nconemap.gov/secure/rest/services/Imagery/DOQQ_NC_1993/ImageServer',kind:'img',note:'USGS black and white, 1 m'},
+   {y:'1998',url:'https://services.nconemap.gov/secure/rest/services/Imagery/DOQQ_NC_CIR_1998/ImageServer',kind:'img',note:'infrared colors, 1 m'},
+   ...[1995,1996,1997,1998,1999,2000,2001,2002,2003,2004,2005,2006,2007,2008,2009,2010,'2012_2015','2016_2019','2020_2023','20242027'].map(y=>({y:String(y).replace('_','-').replace('20242027','2024-2027'),url:'https://services.nconemap.gov/secure/rest/services/Imagery/Orthoimagery_'+y+'/ImageServer',kind:'img',note:'NC Orthoimagery Program'}))]},
  {name:'Oregon statewide',box:[41.9,-124.7,46.3,-116.4],layers:[
    {y:'2005',url:'https://imagery.oregonexplorer.info/arcgis/rest/services/NAIP_2005/NAIP_2005_WM/ImageServer',kind:'img'},
    {y:'2009',url:'https://imagery.oregonexplorer.info/arcgis/rest/services/NAIP_2009/NAIP_2009_WM/ImageServer',kind:'img'},
@@ -271,6 +284,8 @@ async function photoHistory(c,i){$('hist').style.display='block';$('histgrid').i
     for(const ly of src.layers){const im=document.createElement('img');im.crossOrigin='anonymous';
       im.src=ly.url+(ly.kind==='img'?'/exportImage':'/export')+'?bbox='+(c.lng-dg)+','+(c.lat-dl)+','+(c.lng+dg)+','+(c.lat+dl)+'&bboxSR=4326&imageSR=3857&size=600,600&format=jpg&f=image';
       im.onerror=()=>{const f=im.closest('figure');if(f)f.remove()};
+      im.onload=()=>{try{const cv=document.createElement('canvas');cv.width=cv.height=24;const g=cv.getContext('2d');g.drawImage(im,0,0,24,24);const d=g.getImageData(0,0,24,24).data;let mn=765,mx=0;for(let i=0;i<d.length;i+=4){const v=d[i]+d[i+1]+d[i+2];if(v<mn)mn=v;if(v>mx)mx=v}
+        if(mx-mn<20){const f=im.closest('figure');if(f)f.remove()}}catch(e){}};  /* no photo for this spot in that year: hide the blank square */
       ext.push({d:String(ly.y),el:im,cap:'<b>'+src.name+' '+ly.y+'</b>'+(ly.note?' · '+ly.note:'')+' · spot is the center'})}}
   // v2.9: every USDA NAIP flight since 2010, nationwide, with the real date it was flown (Microsoft Planetary Computer, free)
   try{st('Looking up every USDA NAIP flight since 2010…');
@@ -290,8 +305,11 @@ async function photoHistory(c,i){$('hist').style.display='block';$('histgrid').i
 /* ================= PHOTO ANOMALY CHECK ================= */
 async function esriFrames(c,onp){const rs=await wayback();let z=19;
   for(let pass=0;pass<2;pass++){const frames=[];let last=null;const t=tileXY(c.lat,c.lng,z),cx=Math.floor(t.x),cy=Math.floor(t.y);
-    for(let k=0;k<rs.length;k++){if(onp)onp(k+1,rs.length,frames.length);
-      const im=await loadImg(rs[k].url.replace('{level}',z).replace('{row}',cy).replace('{col}',cx));if(!im)continue;
+    /* v2.9: fetch the release tiles 16 at a time instead of one by one (about 8x faster) */
+    const ims=new Array(rs.length);let nx=0,doneN=0;
+    await Promise.all(Array.from({length:16},async()=>{while(nx<rs.length){const k=nx++;ims[k]=await loadImg(rs[k].url.replace('{level}',z).replace('{row}',cy).replace('{col}',cx));if(onp)onp(++doneN,rs.length,0)}}));
+    for(let k=0;k<rs.length;k++){
+      const im=ims[k];if(!im)continue;
       const sc=document.createElement('canvas');sc.width=sc.height=32;let sg=null;try{const g=sc.getContext('2d');g.drawImage(im,0,0,32,32);const d=g.getImageData(0,0,32,32).data;sg=[];for(let i=0;i<d.length;i+=16)sg.push(d[i]+d[i+1]+d[i+2])}catch(e){}
       if(last&&sameSig(sg,last.sg)){last.to=rs[k].d;continue}
       const cv=await wayFrame(rs[k],c.lat,c.lng,z);if(!cv)continue;last={el:cv,sg,d:rs[k].d,to:rs[k].d};frames.push(last)}
