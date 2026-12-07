@@ -25,7 +25,7 @@ async function ask(u, q, ms, signal) {
   const txt = await r.text();
   const host = u.replace('https://', '').split('/')[0];
   if (!r.ok) throw Error(host + ': HTTP ' + r.status + ' ' + txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 100));
-  if (!txt.trim().startsWith('{')) throw Error(host + ': not JSON (' + txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 100) + ')');
+  if (!txt.trim().startsWith('{')) { const m = txt.match(/<strong[^>]*>Error<\/strong>:?([\s\S]{0,200})/); throw Error(host + ': ' + (m ? 'Overpass error:' + m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') : 'not JSON')); }
   let j; try { j = JSON.parse(txt); } catch (e) { throw Error(host + ': broken JSON'); }
   if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark)) throw Error(host + ': ' + j.remark.slice(0, 120));
   if (!Array.isArray(j.elements)) throw Error(host + ': no elements');
