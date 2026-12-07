@@ -48,7 +48,7 @@ button{font-size:1.05rem;padding:12px 14px;border-radius:8px;border:0;cursor:poi
 </style>
 </head>
 <body>
-<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.7</small></h1><span>Where could the car have gone into the water?</span></header>
+<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.8</small></h1><span>Where could the car have gone into the water?</span></header>
 <main>
 <aside id="form">
   <label for="seen">Last seen (address or lat, lng)</label>
@@ -122,28 +122,61 @@ AS.findCandidates=function(o){
   const maxD=o.maxD||60,far=o.far||120,raw=[];
   for(const road of o.roads){const s=AS.resample(road.pts,10);let run=null;
     for(let i=0;i<s.length;i++){let w=AS.nearest(o.water,s[i],far);
-      if(w&&w.d>maxD){if(!o.buildings||AS.blocked(o.buildings,s[i],w.q))w=null;else w.open=true}
-      else if(w&&w.d>15&&o.buildings&&AS.blocked(o.buildings,s[i],w.q))w=null;
+      if(w&&w.d>maxD){if(!o.buildings||o.oldCase||AS.blocked(o.buildings,s[i],w.q))w=null;else w.open=true}
+      else if(w&&w.d>15&&o.buildings&&!o.oldCase&&AS.blocked(o.buildings,s[i],w.q))w=null;
       if(w){const turn=Math.max(AS.turn(s,i,3),AS.turn(s,i,6)*.8);
         const cand={p:s[i],d:w.d,w:w.item,turn,open:!!w.open,onRoute:road.onRoute,road:road.name,hw:road.hw,kind:w.d<4?'crosses water':w.open?'open ground to water':'road near water'};
         if(!run)run=cand;else{const mt=Math.max(run.turn,turn);if(cand.d<run.d){run=cand}run.turn=mt}}
       else if(run){raw.push(run);run=null}}
-    if(run)raw.push(run)}
+    if(run)raw.push(run);
+    /* v2.8 run-off check: if a driver failed to make this curve and kept going straight, would the car reach water? */
+    for(const dir of[1,-1]){const q=dir>0?s:s.slice().reverse();let best=null;
+      for(let i=2;i<q.length-2;i++){const a=q[i-2],b=q[i],L=AS.dist(a,b);if(L<5)continue;const ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L;
+        let ahead=AS.heading(b,q[i+2])-AS.heading(a,b);while(ahead>180)ahead-=360;while(ahead<-180)ahead+=360;ahead=Math.abs(ahead);
+        if(ahead<25)continue;
+        for(let t=8;t<=80;t+=4){const pt=[b[0]+ux*t,b[1]+uy*t],w=AS.nearest(o.water,pt,3);if(!w)continue;
+          if(o.buildings&&!o.oldCase&&AS.blocked(o.buildings,b,pt))break;
+          const c={p:w.q,d:t,w:w.item,turn:ahead,runoff:true,road:road.name,hw:road.hw,onRoute:road.onRoute,kind:'missed curve → water'};
+          if(!best||c.turn*(1-t/120)>best.turn*(1-best.d/120))best=c;break}
+        if(best&&i-q.indexOf(b)>0){} }
+      if(best)raw.push(best)}}
+  /* v2.8 T-junction check: a road that ends at another road; if a driver did not stop or turn, would the car go straight into water? */
+  if(!o.roadGrid){o.roadGrid=new AS.Grid(40);for(const road of o.roads)for(let i=1;i<road.pts.length;i++)o.roadGrid.add(road.pts[i-1],road.pts[i],road)}
+  for(const road of o.roads){if(road.onRoute||road.pts.length<2)continue;
+    for(const end of[0,1]){const q=end?road.pts:road.pts.slice().reverse(),b=q[q.length-1];let k=q.length-2;while(k>0&&AS.dist(q[k],b)<15)k--;const a=q[k],L=AS.dist(a,b);if(L<5)continue;
+      const ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L;
+      for(let t=6;t<=70;t+=3){const pt=[b[0]+ux*t,b[1]+uy*t];
+        if(t>=9){const rr=AS.nearest(o.roadGrid,pt,4);if(rr&&rr.item!==road)break}
+        const w=AS.nearest(o.water,pt,3);if(!w)continue;
+        if(o.buildings&&!o.oldCase&&AS.blocked(o.buildings,b,pt))break;
+        raw.push({p:w.q,d:t,w:w.item,turn:0,tee:true,road:road.name,hw:road.hw,kind:'road ends → straight into water'});break}}}
   for(const r of o.ramps){const w=AS.nearest(o.water,[r[0],r[1]],80);raw.push({p:[r[0],r[1]],d:w?w.d:30,w:w?w.item:null,turn:0,ramp:true,road:r[2]||'boat ramp',kind:'boat ramp'})}
   for(const e of o.deadEnds){const w=AS.nearest(o.water,[e[0],e[1]],maxD);if(w)raw.push({p:[e[0],e[1]],d:w.d,w:w.item,turn:0,dead:true,road:e[2]||'',hw:e[3],kind:'road dead-ends at water'})}
-  for(const c of raw){let s=0;const why=[];
+  for(const c of raw){let s=0,bonus=0;const why=[];
     s+=30*Math.max(0,1-c.d/far);why.push(Math.round(c.d*3.281)+' ft from water');if(c.open)why.push('nothing built between the road and the water');
-    if(c.turn>=20){s+=Math.min(20,c.turn/45*20);why.push('curve ('+Math.round(c.turn)+'°)')}
-    if(c.dead){s+=20;why.push('road ends at the water')}
-    if(c.ramp){s+=18;why.push('boat ramp: easy to drive in by mistake')}
+    if(c.turn>=20){s+=Math.min(20,c.turn/45*20);if(!c.runoff)why.push('curve ('+Math.round(c.turn)+'°)')}
+    if(c.dead){bonus+=20;c.tag='dead';why.push('road ends at the water')}
+    if(c.ramp){bonus+=18;c.tag='ramp';why.push('boat ramp: easy to drive in by mistake')}
+    if(c.tee){bonus+=18;c.tag='tee';why.push('if a driver did not stop where '+(c.road||'this road')+' ends, the car would go straight into the water ('+Math.round(c.d*3.281)+' ft'+(o.oldCase?')':', nothing built in the way)'))}
+    if(c.runoff){bonus+=15;c.tag='runoff';why.push('if a driver missed this '+Math.round(c.turn)+'° curve, the car would go straight into the water ('+Math.round(c.d*3.281)+' ft'+(o.oldCase?')':', nothing built in the way)'))}
+    c.bwhy=bonus?why[why.length-1]:'';const svc=c.hw==='service'||c.hw==='track';if(svc&&!c.ramp)bonus*=.4;
+    if(/^(residential|unclassified|living_street|tertiary|secondary|primary|trunk)(_link)?$/.test(c.hw||'')){s+=6}
+    else if(c.hw==='service'&&!c.ramp){s-=6;why.push('driveway, parking lot or service lane (slow traffic)')}
+    s+=bonus;c.bonus=bonus;
     if(c.onRoute){s+=10;why.push('on the likely route')}
     if(c.hw==='track'&&!c.ramp){s-=10;why.push('dirt or farm track (less likely)')}
     if(c.d<4&&!c.ramp){why.push('road crosses water (bridge or causeway)');s-=5}
     const rail=o.rails?AS.nearest(o.rails,c.p,20):null;if(rail){s-=20;why.push('guardrail mapped nearby')}
     const wi=c.w||{hide:50,why:[],name:''};s+=wi.hide*.25;
-    c.score=Math.max(0,Math.min(100,Math.round(s)));c.why=why;c.water=wi}
-  raw.sort((a,b)=>b.score-a.score);
-  const out=[];for(const c of raw){if(out.some(k=>AS.dist(k.p,c.p)<90))continue;out.push(c)}
+    c.raw=s;c.why=why;c.water=wi}
+  /* v2.8: merge spots within 90 m. Different kinds of risk at the same spot add up (e.g. a curve AND a road that ends at the water). */
+  raw.sort((a,b)=>b.raw-a.raw);
+  const out=[];for(const c of raw){const k=out.find(k=>AS.dist(k.p,c.p)<90);
+    if(!k){c.tags=new Set(c.tag?[c.tag]:[]);out.push(c);continue}
+    if(c.tag&&!k.tags.has(c.tag)&&c.bonus){k.tags.add(c.tag);k.raw+=Math.round(c.bonus*.7);k.why.push(c.bwhy+' — '+Math.round(AS.dist(k.p,c.p)*3.281)+' ft away');
+      if((c.tag==='tee'||c.tag==='runoff')&&!(k.tee||k.runoff)){k.entry=c.p}}}
+  for(const c of out)c.score=Math.max(0,Math.min(100,Math.round(c.raw)));
+  out.sort((a,b)=>b.score-a.score);
   return out};
 /* ================= DATA SOURCES ================= */
 const $=id=>document.getElementById(id);
@@ -323,7 +356,8 @@ async function run(){
       [[0,r.pts[0]],[ids.length-1,r.pts[r.pts.length-1]]].forEach(([k,p])=>{if((nodeUse.get(ids[k])||0)===1)deadEnds.push([p[0],p[1],r.name,r.hw])})}
     const roads=rts.length?rts.map((r,i)=>({pts:r.coords.map(c=>P.f(c[0],c[1])),onRoute:true,name:'Route '+(i+1)})):roadsOSM.map(r=>({pts:r.pts,onRoute:false,name:r.name,hw:r.hw}));
     status('Scoring every place a road comes near water…');
-    const cands=AS.findCandidates({roads,water,rails,ramps,deadEnds,maxD:60,far:120,buildings:nB?blds:null});window.__AS2ctx={rings:wRings};
+    const dm=$('date').value,oldCase=!!dm&&(Date.now()-new Date(dm).getTime())/3.156e10>=10;
+    const cands=AS.findCandidates({roads,water,rails,ramps,deadEnds,maxD:60,far:120,buildings:nB?blds:null,oldCase});window.__AS2ctx={rings:wRings};
     status('Checking the drop from road to water for the top spots (USGS elevation)…');
     await Promise.all(cands.slice(0,15).map(async c=>{const ll=P.b(c.p[0],c.p[1]);c.lat=ll[0];c.lng=ll[1];c.elev=await elev(ll[0],ll[1])}));
     cands.forEach(c=>{if(c.lat==null){const ll=P.b(c.p[0],c.p[1]);c.lat=ll[0];c.lng=ll[1]}});
@@ -331,7 +365,7 @@ async function run(){
     if(wx)$('weather').innerHTML='<b>That day ('+$('date').value+'):</b> low '+Math.round(wx.lo)+'°F, high '+Math.round(wx.hi)+'°F · rain '+(wx.rain??0)+' in'+(wx.snow?' · snow '+wx.snow+' in':'')+' · sunset '+wx.set+(wx.lo<=32&&(wx.rain>0||wx.snow>0)?'<br><b>Icy conditions likely.</b>':wx.rain>=.25?'<br><b>Wet roads that day.</b>':'');
     render(cands,P);
     const all=L.featureGroup(layer.getLayers().filter(l=>l.getBounds||l.getLatLng));try{map.fitBounds(all.getBounds(),{padding:[30,30]})}catch(e){}
-    status('Done: '+cands.length+' entry points ranked from '+nWater+' mapped water features.'+(rts.length?' Checked '+rts.length+' route(s).':''));
+    status('Done: '+cands.length+' entry points ranked from '+nWater+' mapped water features.'+(rts.length?' Checked '+rts.length+' route(s).':'')+(oldCase?'<br><b>Old case:</b> houses and buildings on today\'s map were not allowed to block a path to the water, because many may have been built after the date missing.':''));
   }catch(e){console.error(e);status('<b>Stopped:</b> '+e.message+'. Please try again in a minute.')}
   finally{$('go').disabled=false}}
 function links(c){const ll=c.lat.toFixed(6)+','+c.lng.toFixed(6);
