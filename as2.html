@@ -48,7 +48,7 @@ button{font-size:1.05rem;padding:12px 14px;border-radius:8px;border:0;cursor:poi
 </style>
 </head>
 <body>
-<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.8</small></h1><span>Where could the car have gone into the water?</span></header>
+<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.9</small></h1><span>Where could the car have gone into the water?</span></header>
 <main>
 <aside id="form">
   <label for="seen">Last seen (address or lat, lng)</label>
@@ -226,9 +226,22 @@ async function weather(p,date){if(!date)return null;try{
   const d=j.daily;return{rain:d.precipitation_sum[0],snow:d.snowfall_sum[0],lo:d.temperature_2m_min[0],hi:d.temperature_2m_max[0],rise:(d.sunrise[0]||'').slice(11),set:(d.sunset[0]||'').slice(11)}}catch(e){return null}}
 async function elev(lat,lng){try{const j=await getJSON('https://epqs.nationalmap.gov/v1/json?x='+lng+'&y='+lat+'&units=Feet&output=json',{signal:AbortSignal.timeout(5000)},1);const v=+j.value;return isFinite(v)&&v>-1000?v:null}catch(e){return null}}
 /* ================= PHOTO HISTORY ================= */
-/* v2.8: free county aerial photo archives (one photo per year). Add more counties here. */
+/* v2.8: free government aerial photo archives, including 1990s photos. 'map' = MapServer export, 'img' = ImageServer exportImage. Add more here. */
+const PBC=y=>({y,url:'https://pbcmaps.pbcgov.org/arcgis/rest/services/Aerials/'+y+'/MapServer',kind:'map'});
 const LOCAL_AERIALS=[
- {name:'Palm Beach County FL',box:[26.32,-80.89,26.98,-80.03],years:[2006,2007,2008,2009,2011,2013,2015,2017,2019,2020,2021,2022,2023],url:y=>'https://pbcmaps.pbcgov.org/arcgis/rest/services/Aerials/'+y+'/MapServer'}];
+ {name:'Florida statewide (FL DEP)',box:[24.3,-87.7,31.1,-79.8],layers:[
+   {y:'1994',url:'https://ca.dep.state.fl.us/image/rest/services/MISC/DOQQ_1994/ImageServer',kind:'img',note:'1 m, may be infrared colors'},
+   {y:'1999',url:'https://ca.dep.state.fl.us/image/rest/services/MISC/DOQQ_1999/ImageServer',kind:'img',note:'1 m, may be infrared colors'},
+   {y:'2004',url:'https://ca.dep.state.fl.us/image/rest/services/MISC/DOQQ_2004/ImageServer',kind:'img',note:'flown 2003-2005'}]},
+ {name:'Palm Beach County FL',box:[26.32,-80.89,26.98,-80.03],layers:[2006,2007,2008,2009,2011,2013,2015,2017,2019,2020,2021,2022,2023].map(PBC)},
+ {name:'Ohio statewide',box:[38.4,-84.83,42.0,-80.5],layers:[
+   {y:'1988-1999',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/USGS_DOQQ_MOS_1988_to_1999/MapServer',kind:'map',note:'USGS black and white, 1 m'},
+   {y:'2006-2007',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/OSIP_MOS_2006/MapServer',kind:'map',note:'OSIP color'}]},
+ {name:'Oregon statewide',box:[41.9,-124.7,46.3,-116.4],layers:[
+   {y:'2005',url:'https://imagery.oregonexplorer.info/arcgis/rest/services/NAIP_2005/NAIP_2005_WM/ImageServer',kind:'img'},
+   {y:'2009',url:'https://imagery.oregonexplorer.info/arcgis/rest/services/NAIP_2009/NAIP_2009_WM/ImageServer',kind:'img'},
+   {y:'2014',url:'https://imagery.oregonexplorer.info/arcgis/rest/services/NAIP_2014/NAIP_2014_WM/ImageServer',kind:'img'},
+   {y:'2018',url:'https://imagery.oregonexplorer.info/arcgis/rest/services/OSIP_2018/OSIP_2018_WM/ImageServer',kind:'img'}]}];
 const NAIP='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer';
 const WAYCFG='https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json';
 let wayCat=null;
@@ -255,8 +268,10 @@ async function photoHistory(c,i){$('hist').style.display='block';$('histgrid').i
   // v2.8: local government aerial photos (older and often sharper than Esri)
   for(const src of LOCAL_AERIALS){if(c.lat<src.box[0]||c.lat>src.box[2]||c.lng<src.box[1]||c.lng>src.box[3])continue;
     st('Loading '+src.name+' aerial photos…');const h=45,dl=h/111320,dg=h/(111320*Math.cos(c.lat*Math.PI/180));
-    for(const y of src.years){const im=document.createElement('img');im.crossOrigin='anonymous';im.src=src.url(y)+'/export?bbox='+(c.lng-dg)+','+(c.lat-dl)+','+(c.lng+dg)+','+(c.lat+dl)+'&bboxSR=4326&imageSR=3857&size=600,600&format=jpg&f=image';
-      ext.push({d:String(y),el:im,cap:'<b>'+src.name+' '+y+'</b> · spot is the center'})}}
+    for(const ly of src.layers){const im=document.createElement('img');im.crossOrigin='anonymous';
+      im.src=ly.url+(ly.kind==='img'?'/exportImage':'/export')+'?bbox='+(c.lng-dg)+','+(c.lat-dl)+','+(c.lng+dg)+','+(c.lat+dl)+'&bboxSR=4326&imageSR=3857&size=600,600&format=jpg&f=image';
+      im.onerror=()=>{const f=im.closest('figure');if(f)f.remove()};
+      ext.push({d:String(ly.y),el:im,cap:'<b>'+src.name+' '+ly.y+'</b>'+(ly.note?' · '+ly.note:'')+' · spot is the center'})}}
   // Esri Wayback distinct photos
   try{const frames=await esriFrames(c,(k,n,f)=>st('Checking Esri photo dates '+k+'/'+n+' · '+f+' different photos so far…'));
     frames.forEach(f=>ext.push({d:f.d,el:f.el,cap:'<b>Esri</b> '+f.d+(f.to!==f.d?' → '+f.to:'')}))}catch(e){}
