@@ -133,7 +133,8 @@ AS.findCandidates=function(o){
     for(const dir of[1,-1]){const q=dir>0?s:s.slice().reverse();let best=null;
       for(let i=2;i<q.length-2;i++){const a=q[i-2],b=q[i],L=AS.dist(a,b);if(L<5)continue;const ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L;
         let ahead=AS.heading(b,q[i+2])-AS.heading(a,b);while(ahead>180)ahead-=360;while(ahead<-180)ahead+=360;ahead=Math.abs(ahead);
-        if(ahead<25)continue;
+        if(ahead<25||i<6)continue;
+        {let ap=AS.heading(q[i-6],q[i-3])-AS.heading(q[i-3],b);while(ap>180)ap-=360;while(ap<-180)ap+=360;if(Math.abs(ap)>15)continue}  /* needs a straight approach (speed) */
         for(let t=8;t<=80;t+=4){const pt=[b[0]+ux*t,b[1]+uy*t],w=AS.nearest(o.water,pt,3);if(!w)continue;
           if(o.buildings&&!o.oldCase&&AS.blocked(o.buildings,b,pt))break;
           const c={p:w.q,d:t,w:w.item,turn:ahead,runoff:true,road:road.name,hw:road.hw,onRoute:road.onRoute,kind:'missed curve → water'};
@@ -144,6 +145,7 @@ AS.findCandidates=function(o){
   if(!o.roadGrid){o.roadGrid=new AS.Grid(40);for(const road of o.roads)for(let i=1;i<road.pts.length;i++)o.roadGrid.add(road.pts[i-1],road.pts[i],road)}
   for(const road of o.roads){if(road.onRoute||road.pts.length<2)continue;
     for(const end of[0,1]){const q=end?road.pts:road.pts.slice().reverse(),b=q[q.length-1];let k=q.length-2;while(k>0&&AS.dist(q[k],b)<15)k--;const a=q[k],L=AS.dist(a,b);if(L<5)continue;
+      {let k2=k;while(k2>0&&AS.dist(q[k2],b)<40)k2--;if(AS.dist(q[k2],b)<25)continue;if(k2<k){let ap=AS.heading(q[k2],a)-AS.heading(a,b);while(ap>180)ap-=360;while(ap<-180)ap+=360;if(Math.abs(ap)>20)continue}}
       const ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L;
       for(let t=6;t<=70;t+=3){const pt=[b[0]+ux*t,b[1]+uy*t];
         if(t>=9){const rr=AS.nearest(o.roadGrid,pt,4);if(rr&&rr.item!==road)break}
@@ -157,8 +159,9 @@ AS.findCandidates=function(o){
     if(c.turn>=20){s+=Math.min(20,c.turn/45*20);if(!c.runoff)why.push('curve ('+Math.round(c.turn)+'°)')}
     if(c.dead){bonus+=20;c.tag='dead';why.push('road ends at the water')}
     if(c.ramp){bonus+=18;c.tag='ramp';why.push('boat ramp: easy to drive in by mistake')}
-    if(c.tee){bonus+=18;c.tag='tee';why.push('if a driver did not stop where '+(c.road||'this road')+' ends, the car would go straight into the water ('+Math.round(c.d*3.281)+' ft'+(o.oldCase?')':', nothing built in the way)'))}
-    if(c.runoff){bonus+=15;c.tag='runoff';why.push('if a driver missed this '+Math.round(c.turn)+'° curve, the car would go straight into the water ('+Math.round(c.d*3.281)+' ft'+(o.oldCase?')':', nothing built in the way)'))}
+    const fade=Math.max(.3,Math.min(1,1-(c.d-20)/57));
+    if(c.tee){bonus+=18*fade;c.tag='tee';why.push('if a driver did not stop where '+(c.road||'this road')+' ends, the car would go straight into the water ('+Math.round(c.d*3.281)+' ft'+(o.oldCase?')':', nothing built in the way)'))}
+    if(c.runoff){bonus+=15*fade;c.tag='runoff';why.push('if a driver missed this '+Math.round(c.turn)+'° curve, the car would go straight into the water ('+Math.round(c.d*3.281)+' ft'+(o.oldCase?')':', nothing built in the way)'))}
     c.bwhy=bonus?why[why.length-1]:'';const svc=c.hw==='service'||c.hw==='track';if(svc&&!c.ramp)bonus*=.4;
     if(/^(residential|unclassified|living_street|tertiary|secondary|primary|trunk)(_link)?$/.test(c.hw||'')){s+=6}
     else if(c.hw==='service'&&!c.ramp){s-=6;why.push('driveway, parking lot or service lane (slow traffic)')}
@@ -173,8 +176,8 @@ AS.findCandidates=function(o){
   raw.sort((a,b)=>b.raw-a.raw);
   const out=[];for(const c of raw){const k=out.find(k=>AS.dist(k.p,c.p)<90);
     if(!k){c.tags=new Set(c.tag?[c.tag]:[]);out.push(c);continue}
-    if(c.tag&&!k.tags.has(c.tag)&&c.bonus){k.tags.add(c.tag);k.raw+=Math.round(c.bonus*.7);k.why.push(c.bwhy+' — '+Math.round(AS.dist(k.p,c.p)*3.281)+' ft away');
-      if((c.tag==='tee'||c.tag==='runoff')&&!(k.tee||k.runoff)){k.entry=c.p}}}
+    if(c.tag&&!k.tags.has(c.tag)&&c.bonus&&AS.dist(k.p,c.p)<45&&!(c.tag==='dead'&&k.tags.has('tee'))&&!(c.tag==='tee'&&k.tags.has('dead'))){k.tags.add(c.tag);k.raw+=Math.round(c.bonus*.7);k.why.push(c.bwhy+' — '+Math.round(AS.dist(k.p,c.p)*3.281)+' ft away');
+      if((c.tag==='tee'||c.tag==='runoff')&&!(k.tee||k.runoff||k.ramp||k.dead)){k.p=c.p;k.kind=c.kind+' (where the car would enter)';k.tee=c.tee;k.runoff=c.runoff}}}
   for(const c of out)c.score=Math.max(0,Math.min(100,Math.round(c.raw)));
   out.sort((a,b)=>b.raw-a.raw);  /* sort by the uncapped score so spots above 100 don't tie */
   return out};
