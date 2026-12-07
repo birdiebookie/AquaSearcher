@@ -48,7 +48,7 @@ button{font-size:1.05rem;padding:12px 14px;border-radius:8px;border:0;cursor:poi
 </style>
 </head>
 <body>
-<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.10</small></h1><span>Where could the car have gone into the water?</span></header>
+<header><h1>AquaSearcher AS2 <small style="font-size:.55em;opacity:.8">v2.11</small></h1><span>Where could the car have gone into the water?</span></header>
 <main>
 <aside id="form">
   <label for="seen">Last seen (address or lat, lng)</label>
@@ -359,6 +359,31 @@ async function naipFrames(c){try{
   const out=await Promise.all(list.map(async x=>{const im=await loadImg('https://planetarycomputer.microsoft.com/api/data/v1/item/crop/'+(c.lng-dg)+','+(c.lat-dl)+','+(c.lng+dg)+','+(c.lat+dl)+'/360x360.png?collection=naip&item='+encodeURIComponent(x.id)+'&assets=image&asset_bidx=image%7C1%2C2%2C3');
     if(!im)return null;const cv=document.createElement('canvas');cv.width=cv.height=360;const g=cv.getContext('2d');g.drawImage(im,0,0,360,360);return{el:cv,d:x.d,to:x.d}}));
   return out.filter(Boolean)}catch(e){return[]}}
+/* v2.11: was this water there in the 1990s? Compares the mapped water outline with an old black-and-white photo:
+   water looks darker and smoother than the land around it; a field or a later-built pond does not. Removes ponds dug after old cases. */
+const OLD90=[{box:[38.4,-84.83,42.0,-80.5],url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/USGS_DOQQ_MOS_1988_to_1999_IS/ImageServer',name:'Ohio 1988-1999'},
+ {box:[24.3,-87.7,31.1,-79.8],url:'https://ca.dep.state.fl.us/image/rest/services/MISC/DOQQ_1999/ImageServer',name:'Florida 1999'},
+ {box:[36.49,-89.58,39.15,-81.96],url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_DOQ_BW_PHASE1_1M/ImageServer',name:'Kentucky 1990s'},
+ {box:[33.8,-84.33,36.6,-75.4],url:'https://services.nconemap.gov/secure/rest/services/Imagery/DOQQ_NC_CIR_1998/ImageServer',name:'North Carolina 1998'}];
+async function was90(c,P,rings){const src=OLD90.find(s=>c.lat>=s.box[0]&&c.lat<=s.box[2]&&c.lng>=s.box[1]&&c.lng<=s.box[3]);if(!src)return null;
+  let r=null,bd=1e9;for(const q of rings){if(q.line||c.p[0]<q.x0-80||c.p[0]>q.x1+80||c.p[1]<q.y0-80||c.p[1]>q.y1+80)continue;let d=AS.inside(c.p,q.pts)?0:1e9;if(d)for(let i=1;i<q.pts.length;i++)d=Math.min(d,AS.segDist(c.p,q.pts[i-1],q.pts[i]));if(d<bd){bd=d;r=q}}
+  if(!r||bd>80)return{v:'line',text:'1990s check: this is a stream or river line, assumed to have been there.'};
+  if(r.__ex90)return r.__ex90;const area=AS.area(r.pts);if(area>800000)return r.__ex90={v:'yes',text:'1990s check: large river or lake, there in the 1990s.'};
+  const w=r.x1-r.x0,h=r.y1-r.y0,pad=Math.max(25,Math.max(w,h)*.35),x0=r.x0-pad,x1=r.x1+pad,y0=r.y0-pad,y1=r.y1+pad,a=P.b(x0,y0),b=P.b(x1,y1);
+  const W=Math.min(500,Math.max(60,Math.round((x1-x0)/1.2))),H=Math.min(500,Math.max(60,Math.round((y1-y0)/1.2)));
+  const im=await loadImg(src.url+'/exportImage?bbox='+a[1]+','+a[0]+','+b[1]+','+b[0]+'&bboxSR=4326&imageSR=4326&size='+W+','+H+'&format=png&f=image');if(!im)return r.__ex90={v:'nodata',text:'1990s check: no old photo here.'};
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');g.drawImage(im,0,0);const d=g.getImageData(0,0,W,H).data;
+  const mc=document.createElement('canvas');mc.width=W;mc.height=H;const m=mc.getContext('2d');m.fillStyle='#fff';m.beginPath();r.pts.forEach((p,i)=>{const X=(p[0]-x0)/(x1-x0)*W,Y=(y1-p[1])/(y1-y0)*H;i?m.lineTo(X,Y):m.moveTo(X,Y)});m.closePath();m.fill();const md=m.getImageData(0,0,W,H).data;
+  const L=new Float32Array(W*H);for(let p=0;p<W*H;p++)L[p]=(d[p*4]+d[p*4+1]+d[p*4+2])/3;const I=[0,0,0],O=[0,0,0];let blank=0;
+  for(let y=3;y<H-3;y++)for(let x=3;x<W-3;x++){const p=y*W+x;if(L[p]>252){blank++;continue}const gr=Math.abs(L[p+1]-L[p-1])+Math.abs(L[p+W]-L[p-W]);
+    const ins=md[p*4+3]>128&&md[(p+3)*4+3]>128&&md[(p-3)*4+3]>128&&md[(p+3*W)*4+3]>128&&md[(p-3*W)*4+3]>128,k=ins?I:(md[p*4+3]<10?O:null);if(k){k[0]+=L[p];k[1]+=gr;k[2]++}}
+  if(I[2]<12||blank>W*H*.5)return r.__ex90={v:'nodata',text:'1990s check: no usable old photo here.'};
+  const inn=I[0]/I[2],out=O[0]/O[2],gi=I[1]/I[2],go=O[1]/O[2],dark=inn<out-10,smooth=gi<go*.75,v=dark&&smooth?'yes':(dark||smooth)&&gi<go?'maybe':'no';
+  return r.__ex90={v,text:v==='no'?'NOT water in the '+src.name+' photo (dug or filled later?) — less likely for an old case':'looks like water in the '+src.name+' photo'+(v==='maybe'?' (probably)':'')}}
+async function was90All(cands,P){const b=$('was90');if(b)b.disabled=true;const rings=(window.__AS2ctx||{}).rings||[],n=Math.min(150,cands.length);let k=0,done=0;
+  await Promise.all(Array.from({length:6},async()=>{while(k<n){const c=cands[k++];try{c.ex90=await was90(c,P,rings)}catch(e){}status('1990s water check: '+(++done)+' of '+n+'…')}}));
+  const no=cands.slice(0,n).filter(c=>c.ex90&&c.ex90.v==='no');for(const c of no){c.raw-=30;c.score=Math.max(0,Math.min(100,Math.round(c.raw)))}
+  cands.sort((a,b)=>b.raw-a.raw);render(cands,P);status('1990s water check done for the top '+n+'. '+no.length+' spot(s) were not water in the old photo and moved down (−30). Check the photos yourself before ruling anything out.')}
 async function anomalyAll(cands,P){const btn=$('anom');if(btn)btn.disabled=true;const ctx=window.__AS2ctx,since=$('date').value||'',n=Math.min(15,cands.length);
   for(let i=0;i<n;i++){const c=cands[i];if(c.anom)continue;
     try{const fr=await esriFrames(c,(k,t,f)=>status('Photo check: spot '+(i+1)+' of '+n+' · Esri photo date '+k+' of '+t));const a1=anomalyScore(c,fr,ctx,since);
@@ -441,7 +466,7 @@ async function run(){
   finally{$('go').disabled=false}}
 function links(c){const ll=c.lat.toFixed(6)+','+c.lng.toFixed(6);
   return'<a target="_blank" href="https://earth.google.com/web/@'+ll+',60a,250d,35y,0h,0t,0r">Google Earth</a><a target="_blank" href="https://livingatlas.arcgis.com/wayback/#mapCenter='+c.lng.toFixed(6)+'%2C'+c.lat.toFixed(6)+'%2C19">Esri Wayback</a><a target="_blank" href="https://www.google.com/maps/@'+ll+',60m/data=!3m1!1e3">Google Maps</a>'}
-function render(cands,P){markers.forEach(m=>layer.removeLayer(m));markers=[];if(window.__truthM){layer.removeLayer(window.__truthM);window.__truthM=null}const box=$('results');let h='<h2 style="margin-top:0">Top entry points</h2><button class="small" onclick="window.print()">Print report</button><button class="small" id="csv">Download CSV</button><button class="small" id="kml">🌎 Google Earth Pro file (top 25)</button><br><button class="small" id="anom" style="background:#1f7fb8;color:#fff">📷 Check photos for changes (top 15)</button>';
+function render(cands,P){markers.forEach(m=>layer.removeLayer(m));markers=[];if(window.__truthM){layer.removeLayer(window.__truthM);window.__truthM=null}const box=$('results');let h='<h2 style="margin-top:0">Top entry points</h2><button class="small" onclick="window.print()">Print report</button><button class="small" id="csv">Download CSV</button><button class="small" id="kml">🌎 Google Earth Pro file (top 25)</button><br><button class="small" id="anom" style="background:#1f7fb8;color:#fff">📷 Check photos for changes (top 15)</button><button class="small" id="was90" style="background:#3a8f5c;color:#fff">🕰 Was it water in the 1990s? (top 150)</button>';
   const tq=$('truth').value.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
   if(tq){const t=P.f(+tq[1],+tq[2]);let bi=-1,bd=Infinity;cands.forEach((c,i)=>{const d=AS.dist(c.p,t);if(d<bd){bd=d;bi=i}});
     window.__truthM=L.marker([+tq[1],+tq[2]]).bindTooltip('Known car location').addTo(layer);
@@ -454,10 +479,10 @@ function render(cands,P){markers.forEach(m=>layer.removeLayer(m));markers=[];if(
     h+='<div class="cand" id="c'+i+'"><h3><span>#'+(i+1)+' '+c.kind+'</span><span class="score" style="background:'+color(c.score)+'">'+c.score+'</span></h3>'+
     '<div>'+(c.road||'')+'</div><div class="hint">'+wname+'can it hide a car? '+(c.water.hide>=60?'likely':c.water.hide>=35?'maybe':'unlikely')+(c.water.why.length?' ('+c.water.why.join(', ')+')':'')+'</div>'+
     '<ul>'+c.why.map(w=>'<li>'+w+'</li>').join('')+(c.elev!=null?'<li>road elevation '+Math.round(c.elev)+' ft</li>':'')+'</ul>'+
-    (c.anom?'<div class="hint" style="color:'+(c.anom.boost?'#b3261e;font-weight:700':'inherit')+'">'+c.anom.text+'</div>':'')+'<div class="hint">'+c.lat.toFixed(6)+', '+c.lng.toFixed(6)+'</div>'+links(c)+'<br><button class="small" data-hist="'+i+'">📷 Photo history</button></div>';
+    (c.ex90?'<div class="hint" style="color:'+(c.ex90.v==='no'?'#b3261e;font-weight:700':'#3a8f5c')+'">🕰 '+c.ex90.text+'</div>':'')+(c.anom?'<div class="hint" style="color:'+(c.anom.boost?'#b3261e;font-weight:700':'inherit')+'">'+c.anom.text+'</div>':'')+'<div class="hint">'+c.lat.toFixed(6)+', '+c.lng.toFixed(6)+'</div>'+links(c)+'<br><button class="small" data-hist="'+i+'">📷 Photo history</button></div>';
     const m=L.marker([c.lat,c.lng],{icon:L.divIcon({className:'',html:'<div class="pin" style="background:'+hex(c.score)+'">'+(i+1)+'</div>',iconSize:[30,30],iconAnchor:[15,15]})}).addTo(layer);
     m.on('click',()=>focus(i));markers.push(m)});
-  box.innerHTML=h;$('anom').onclick=()=>anomalyAll(cands,P);box.querySelectorAll('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();const k=+a.dataset.go;focus(k);const el=$('c'+k);if(el)el.scrollIntoView({behavior:'smooth',block:'center'})});shown.forEach((c,i)=>$('c'+i).onclick=e=>{if(e.target.dataset.hist!=null){e.stopPropagation();photoHistory(c,i);return}if(e.target.tagName!=='A')focus(i)});
+  box.innerHTML=h;$('anom').onclick=()=>anomalyAll(cands,P);$('was90').onclick=()=>was90All(cands,P);box.querySelectorAll('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();const k=+a.dataset.go;focus(k);const el=$('c'+k);if(el)el.scrollIntoView({behavior:'smooth',block:'center'})});shown.forEach((c,i)=>$('c'+i).onclick=e=>{if(e.target.dataset.hist!=null){e.stopPropagation();photoHistory(c,i);return}if(e.target.tagName!=='A')focus(i)});
   $('csv').onclick=()=>{const rows=[['rank','score','type','road','lat','lng','feet_from_water','water','can_hide','reasons','photo_check']].concat(cands.map((c,i)=>[i+1,c.score,c.kind,c.road,c.lat.toFixed(6),c.lng.toFixed(6),Math.round(c.d*3.281),c.water.name||c.water.type,c.water.hide,c.why.join('; '),c.anom?c.anom.text:'']));
     const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='AS1-entry-points.csv';a.click()};
   $('kml').onclick=()=>{const esc=v=>String(v??'').replace(/[<>&]/g,ch=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[ch]));
