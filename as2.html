@@ -176,7 +176,7 @@ AS.findCandidates=function(o){
     if(c.tag&&!k.tags.has(c.tag)&&c.bonus){k.tags.add(c.tag);k.raw+=Math.round(c.bonus*.7);k.why.push(c.bwhy+' — '+Math.round(AS.dist(k.p,c.p)*3.281)+' ft away');
       if((c.tag==='tee'||c.tag==='runoff')&&!(k.tee||k.runoff)){k.entry=c.p}}}
   for(const c of out)c.score=Math.max(0,Math.min(100,Math.round(c.raw)));
-  out.sort((a,b)=>b.score-a.score);
+  out.sort((a,b)=>b.raw-a.raw);  /* sort by the uncapped score so spots above 100 don't tie */
   return out};
 /* ================= DATA SOURCES ================= */
 const $=id=>document.getElementById(id);
@@ -198,10 +198,11 @@ async function chunked2(rts,A,W){const HW='way["highway"~"^(motorway|trunk|prima
   const seen=new Map();let skipped=0,done=0,total=areas.length;
   const split=a=>{if(!a.startsWith('(around')){const[s,w,n,e]=a.slice(1,-1).split(',').map(Number),ms=(s+n)/2,mw=(w+e)/2;return[[s,w,ms,mw],[s,mw,ms,e],[ms,w,n,mw],[ms,mw,n,e]].map(x=>'('+x.map(v=>v.toFixed(6)).join(',')+')')}
     const m=a.match(/^\(around:(\d+),(.*)\)$/),c=m[2].split(','),p=[];for(let i=0;i+1<c.length;i+=2)p.push(c[i]+','+c[i+1]);if(p.length<4)return[];const h=p.length>>1;return[p.slice(0,h+1),p.slice(h)].map(x=>'(around:'+m[1]+','+x.join(',')+')')};
-  const load=async(a,depth)=>{status('Loading map data from OpenStreetMap, piece '+(++done)+' of '+total+'…');
+  const load=async(a,depth)=>{status('Loading map data from OpenStreetMap, piece '+(++done)+' of '+total+' (3 at a time)…');
     try{const j=await overpassF(qFor(a));for(const e of j.elements||[])seen.set(e.type+e.id,e)}
     catch(err){const parts=depth<2?split(a):[];if(parts.length){total+=parts.length;for(const p of parts)await load(p,depth+1)}else skipped++}};
-  for(const a of areas)await load(a,0);
+  /* v2.8: load 3 pieces at a time (was one by one) */
+  let next=0;await Promise.all([0,1,2].map(async()=>{while(next<areas.length)await load(areas[next++],0)}));
   let note=$('skipnote');if(!note){note=document.createElement('div');note.id='skipnote';note.className='hint';note.style.marginTop='8px';$('status').after(note)}
   note.textContent=skipped?'⚠ '+skipped+' small piece(s) of the map could not be loaded, so a few spots in those areas may be missing. Try again later to fill them in.':'';
   return{elements:[...seen.values()]}}
@@ -222,6 +223,9 @@ async function weather(p,date){if(!date)return null;try{
   const d=j.daily;return{rain:d.precipitation_sum[0],snow:d.snowfall_sum[0],lo:d.temperature_2m_min[0],hi:d.temperature_2m_max[0],rise:(d.sunrise[0]||'').slice(11),set:(d.sunset[0]||'').slice(11)}}catch(e){return null}}
 async function elev(lat,lng){try{const j=await getJSON('https://epqs.nationalmap.gov/v1/json?x='+lng+'&y='+lat+'&units=Feet&output=json',{signal:AbortSignal.timeout(5000)},1);const v=+j.value;return isFinite(v)&&v>-1000?v:null}catch(e){return null}}
 /* ================= PHOTO HISTORY ================= */
+/* v2.8: free county aerial photo archives (one photo per year). Add more counties here. */
+const LOCAL_AERIALS=[
+ {name:'Palm Beach County FL',box:[26.32,-80.89,26.98,-80.03],years:[2006,2007,2008,2009,2011,2013,2015,2017,2019,2020,2021,2022,2023],url:y=>'https://pbcmaps.pbcgov.org/arcgis/rest/services/Aerials/'+y+'/MapServer'}];
 const NAIP='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer';
 const WAYCFG='https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json';
 let wayCat=null;
@@ -245,6 +249,11 @@ async function photoHistory(c,i){$('hist').style.display='block';$('histgrid').i
     for(const f of (q.features||[])){const a=f.attributes;if(!a.Year||seen.has(a.Year))continue;seen.add(a.Year);
       const im=document.createElement('img');im.src=NAIP+'/exportImage?bbox='+[mx-h,my-h,mx+h,my+h].join(',')+'&bboxSR=3857&imageSR=3857&size=600,600&format=jpg&mosaicRule='+encodeURIComponent(JSON.stringify({mosaicMethod:'esriMosaicLockRaster',lockRasterIds:[a.OBJECTID]}))+'&renderingRule='+encodeURIComponent(JSON.stringify({rasterFunction:'NaturalColor'}))+'&f=image';
       ext.push({d:String(a.Year),el:im,cap:'<b>USDA NAIP '+a.Year+'</b>'+(a.acquisition_date?' · flown '+new Date(a.acquisition_date).toISOString().slice(0,10):'')})}}catch(e){}
+  // v2.8: local government aerial photos (older and often sharper than Esri)
+  for(const src of LOCAL_AERIALS){if(c.lat<src.box[0]||c.lat>src.box[2]||c.lng<src.box[1]||c.lng>src.box[3])continue;
+    st('Loading '+src.name+' aerial photos…');const h=45,dl=h/111320,dg=h/(111320*Math.cos(c.lat*Math.PI/180));
+    for(const y of src.years){const im=document.createElement('img');im.crossOrigin='anonymous';im.src=src.url(y)+'/export?bbox='+(c.lng-dg)+','+(c.lat-dl)+','+(c.lng+dg)+','+(c.lat+dl)+'&bboxSR=4326&imageSR=3857&size=600,600&format=jpg&f=image';
+      ext.push({d:String(y),el:im,cap:'<b>'+src.name+' '+y+'</b> · spot is the center'})}}
   // Esri Wayback distinct photos
   try{const frames=await esriFrames(c,(k,n,f)=>st('Checking Esri photo dates '+k+'/'+n+' · '+f+' different photos so far…'));
     frames.forEach(f=>ext.push({d:f.d,el:f.el,cap:'<b>Esri</b> '+f.d+(f.to!==f.d?' → '+f.to:'')}))}catch(e){}
