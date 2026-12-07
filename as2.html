@@ -247,7 +247,7 @@ async function photoHistory(c,i){$('hist').style.display='block';$('histgrid').i
   const st=t=>$('histstatus').textContent=t;const ext=[];
   // NAIP years (USDA)
   try{st('Looking up USDA NAIP photo years…');
-    const q=await getJSON(NAIP+'/query?geometry='+c.lng+','+c.lat+'&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID,Year,acquisition_date&returnGeometry=false&orderByFields=Year&f=json');
+    const q=await getJSON(NAIP+'/query?geometry='+c.lng+','+c.lat+'&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID,Year,acquisition_date&returnGeometry=false&orderByFields=Year&f=json',{signal:AbortSignal.timeout(10000)},1);
     const S=20037508.342789244,mx=c.lng*S/180,my=Math.log(Math.tan((90+c.lat)*Math.PI/360))*S/Math.PI,h=60/Math.cos(c.lat*Math.PI/180);const seen=new Set();
     for(const f of (q.features||[])){const a=f.attributes;if(!a.Year||seen.has(a.Year))continue;seen.add(a.Year);
       const im=document.createElement('img');im.src=NAIP+'/exportImage?bbox='+[mx-h,my-h,mx+h,my+h].join(',')+'&bboxSR=3857&imageSR=3857&size=600,600&format=jpg&mosaicRule='+encodeURIComponent(JSON.stringify({mosaicMethod:'esriMosaicLockRaster',lockRasterIds:[a.OBJECTID]}))+'&renderingRule='+encodeURIComponent(JSON.stringify({rasterFunction:'NaturalColor'}))+'&f=image';
