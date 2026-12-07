@@ -61,7 +61,7 @@ button{font-size:1.05rem;padding:12px 14px;border-radius:8px;border:0;cursor:poi
   <label for="width">How far from the road to look</label>
   <select id="width"><option value="150">Close: 150 m (500 ft)</option><option value="300" selected>Normal: 300 m (1,000 ft)</option><option value="600">Wide: 600 m (2,000 ft)</option></select>
   <label for="radius">Radius if no destination</label>
-  <select id="radius"><option value="1500">1 mile</option><option value="3000" selected>2 miles</option><option value="5000">3 miles</option><option value="8000">5 miles</option></select>
+  <select id="radius"><option value="1500">1 mile</option><option value="3000" selected>2 miles</option><option value="5000">3 miles</option><option value="8000">5 miles</option><option value="16100">10 miles (slow)</option></select>
   <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" id="near" style="width:auto"> Closer to last seen counts more (walking or short trip)</label>
   <label for="truth">Known car location, for testing (optional)</label>
   <input id="truth" placeholder="lat, lng of where a car was found">
@@ -197,7 +197,7 @@ async function chunked2(rts,A,W){const HW='way["highway"~"^(motorway|trunk|prima
   const qFor=a=>'[out:json][timeout:90];(way["natural"="water"]'+a+';relation["natural"="water"]'+a+';way["waterway"~"^(riverbank|river|canal|stream|ditch|drain)$"]'+a+';way["landuse"="reservoir"]'+a+';)->.w;(.w;way["building"](around.w:130)'+(a.startsWith('(around')?'':a)+';way["barrier"="guard_rail"]'+a+';nwr["leisure"="slipway"]'+a+';'+HW+a+';);out geom;';
   const areas=[];
   if(rts.length){const all=[];rts.forEach(r=>all.push(...thin(r.coords,400)));const pts=thin(all,600);for(let i=0;i<pts.length;i+=40){const seg=pts.slice(Math.max(0,i-1),i+40);if(seg.length>1)areas.push('(around:'+W+','+seg.map(c=>c[0].toFixed(5)+','+c[1].toFixed(5)).join(',')+')')}}
-  else{const R=+$('radius').value,dl=R/111320,dg=R/(111320*Math.cos(A.lat*Math.PI/180)),n=Math.max(1,Math.ceil(R/1500));
+  else{const R=+$('radius').value,dl=R/111320,dg=R/(111320*Math.cos(A.lat*Math.PI/180)),n=Math.max(1,Math.ceil(R/(R>8000?2700:1500)));
     for(let i=0;i<n;i++)for(let j=0;j<n;j++){const s=A.lat-dl+2*dl*i/n,nn=A.lat-dl+2*dl*(i+1)/n,w=A.lng-dg+2*dg*j/n,e=A.lng-dg+2*dg*(j+1)/n;areas.push('('+s.toFixed(6)+','+w.toFixed(6)+','+nn.toFixed(6)+','+e.toFixed(6)+')')}}
   const seen=new Map();let skipped=0,done=0,total=areas.length;
   const split=a=>{if(!a.startsWith('(around')){const[s,w,n,e]=a.slice(1,-1).split(',').map(Number),ms=(s+n)/2,mw=(w+e)/2;return[[s,w,ms,mw],[s,mw,ms,e],[ms,w,n,mw],[ms,mw,n,e]].map(x=>'('+x.map(v=>v.toFixed(6)).join(',')+')')}
@@ -236,8 +236,13 @@ const LOCAL_AERIALS=[
    {y:'2004',url:'https://ca.dep.state.fl.us/image/rest/services/MISC/DOQQ_2004/ImageServer',kind:'img',note:'flown 2003-2005'}]},
  {name:'Palm Beach County FL',box:[26.32,-80.89,26.98,-80.03],layers:[2006,2007,2008,2009,2011,2013,2015,2017,2019,2020,2021,2022,2023].map(PBC)},
  {name:'Ohio statewide',box:[38.4,-84.83,42.0,-80.5],layers:[
-   {y:'1988-1999',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/USGS_DOQQ_MOS_1988_to_1999/MapServer',kind:'map',note:'USGS black and white, 1 m'},
-   {y:'2006-2007',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/OSIP_MOS_2006/MapServer',kind:'map',note:'OSIP color'}]},
+   {y:'1988-1999',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/USGS_DOQQ_MOS_1988_to_1999_IS/ImageServer',kind:'img',note:'USGS black and white, 1 m'},
+   {y:'2004',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/NAIP_MOS_2004_IS/ImageServer',kind:'img'},
+   {y:'2005',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/NAIP_MOS_2005_IS/ImageServer',kind:'img'},
+   {y:'2006',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/NAIP_MOS_2006_IS/ImageServer',kind:'img'},
+   {y:'2006-2007',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/OSIP_MOS_2006_IS/ImageServer',kind:'img',note:'OSIP color, 6 in to 1 ft'},
+   {y:'2009',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/NAIP_MOS_2009_IS/ImageServer',kind:'img'},
+   {y:'0000',url:'https://gis.ohiodnr.gov/image/rest/services/OIT_Services/USGS_DRG_MOS_24000_IS/ImageServer',kind:'img',note:'old USGS topo map (shows roads of that era)'}]},
  {name:'Kentucky statewide',box:[36.49,-89.58,39.15,-81.96],layers:[
    {y:'1990s',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_DOQ_BW_PHASE1_1M/ImageServer',kind:'img',note:'USGS black and white, 1 m'},
    {y:'1990s',url:'https://kyraster.ky.gov/arcgis/rest/services/ImageServices/Ky_DOQ_BW_PHASE2_1M/ImageServer',kind:'img',note:'USGS black and white, 1 m'},
@@ -287,7 +292,7 @@ async function photoHistory(c,i){$('hist').style.display='block';$('histgrid').i
       im.onerror=()=>{const f=im.closest('figure');if(f)f.remove()};
       im.onload=()=>{try{const cv=document.createElement('canvas');cv.width=cv.height=24;const g=cv.getContext('2d');g.drawImage(im,0,0,24,24);const d=g.getImageData(0,0,24,24).data;let mn=765,mx=0;for(let i=0;i<d.length;i+=4){const v=d[i]+d[i+1]+d[i+2];if(v<mn)mn=v;if(v>mx)mx=v}
         if(mx-mn<20){const f=im.closest('figure');if(f)f.remove()}}catch(e){}};  /* no photo for this spot in that year: hide the blank square */
-      ext.push({d:String(ly.y),el:im,cap:'<b>'+src.name+' '+ly.y+'</b>'+(ly.note?' · '+ly.note:'')+' · spot is the center'})}}
+      ext.push({d:String(ly.y),el:im,cap:'<b>'+src.name+' '+(ly.y==='0000'?'topo map':ly.y)+'</b>'+(ly.note?' · '+ly.note:'')+' · spot is the center'})}}
   // v2.9: every USDA NAIP flight since 2010, nationwide, with the real date it was flown (Microsoft Planetary Computer, free)
   try{st('Looking up every USDA NAIP flight since 2010…');
     const r=await fetch('https://planetarycomputer.microsoft.com/api/stac/v1/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({collections:['naip'],intersects:{type:'Point',coordinates:[c.lng,c.lat]},limit:60}),signal:AbortSignal.timeout(12000)});
