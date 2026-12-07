@@ -62,6 +62,7 @@ button{font-size:1.05rem;padding:12px 14px;border-radius:8px;border:0;cursor:poi
   <select id="width"><option value="150">Close: 150 m (500 ft)</option><option value="300" selected>Normal: 300 m (1,000 ft)</option><option value="600">Wide: 600 m (2,000 ft)</option></select>
   <label for="radius">Radius if no destination</label>
   <select id="radius"><option value="1500">1 mile</option><option value="3000" selected>2 miles</option><option value="5000">3 miles</option><option value="8000">5 miles</option></select>
+  <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" id="near" style="width:auto"> Closer to last seen counts more (walking or short trip)</label>
   <label for="truth">Known car location, for testing (optional)</label>
   <input id="truth" placeholder="lat, lng of where a car was found">
   <div class="hint">Use this with solved cases to see where the real spot ranks.</div>
@@ -410,7 +411,8 @@ async function run(){
     const roads=rts.length?rts.map((r,i)=>({pts:r.coords.map(c=>P.f(c[0],c[1])),onRoute:true,name:'Route '+(i+1)})):roadsOSM.map(r=>({pts:r.pts,onRoute:false,name:r.name,hw:r.hw}));
     status('Scoring every place a road comes near water…');
     const dm=$('date').value,oldCase=!!dm&&(Date.now()-new Date(dm).getTime())/3.156e10>=10;
-    const cands=AS.findCandidates({roads,water,rails,ramps,deadEnds,maxD:60,far:120,buildings:nB?blds:null,oldCase});window.__AS2ctx={rings:wRings};
+    const cands=AS.findCandidates({roads,water,rails,ramps,deadEnds,maxD:60,far:120,buildings:nB?blds:null,oldCase});
+    if($('near').checked&&!rts.length){const R=+$('radius').value;for(const c of cands){const d=Math.hypot(c.p[0],c.p[1]),b=Math.round(15*Math.max(0,1-d/R));c.raw+=b;c.score=Math.max(0,Math.min(100,Math.round(c.raw)));if(b)c.why.push('close to where last seen (+'+b+')')}cands.sort((a,b)=>b.raw-a.raw)};window.__AS2ctx={rings:wRings};
     status('Checking the drop from road to water for the top spots (USGS elevation)…');
     await Promise.all(cands.slice(0,15).map(async c=>{const ll=P.b(c.p[0],c.p[1]);c.lat=ll[0];c.lng=ll[1];c.elev=await elev(ll[0],ll[1])}));
     cands.forEach(c=>{if(c.lat==null){const ll=P.b(c.p[0],c.p[1]);c.lat=ll[0];c.lng=ll[1]}});
