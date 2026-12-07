@@ -346,9 +346,20 @@ function anomalyScore(c,frames,ctx,since){const S=360,mpc=(156543.03392*Math.cos
   if(!best)return{boost:0,text:'📷 Photo check ('+frames.length+' photos): no car-sized change seen in the water'+(since?' after the date missing':'')+'.'};
   const boost=best.keep>=1?Math.min(15,Math.round(best.sc/6)):0;
   return{boost,text:(boost?'⚠ ':'')+'📷 Photo check: car-sized object '+best.type+' between '+best.a+' and '+best.b+' (about '+best.Lft+' × '+best.Wft+' ft), '+(best.type==='appeared'?'stayed for '+best.keep+' later':'was there in '+best.keep+' earlier')+' photo(s).'+(boost?' Flagged: possible other vehicle. Does not change the ranking.':' Seen in only one photo, so not flagged.')}}
+/* v2.10: USDA NAIP flights as a second, real-dated photo series for the change check (same view size as the Esri frames) */
+async function naipFrames(c){try{
+  const r=await fetch('https://planetarycomputer.microsoft.com/api/stac/v1/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({collections:['naip'],intersects:{type:'Point',coordinates:[c.lng,c.lat]},limit:60}),signal:AbortSignal.timeout(12000)});
+  const j=await r.json(),seen=new Set(),list=[];for(const f of (j.features||[])){const d=String(f.properties.datetime||'').slice(0,10);if(d&&!seen.has(d)){seen.add(d);list.push({d,id:f.id})}}
+  list.sort((a,b)=>a.d<b.d?-1:1);const half=120*156543.03392*Math.cos(c.lat*Math.PI/180)/2**19,dl=half/111320,dg=half/(111320*Math.cos(c.lat*Math.PI/180));
+  const out=await Promise.all(list.map(async x=>{const im=await loadImg('https://planetarycomputer.microsoft.com/api/data/v1/item/crop/'+(c.lng-dg)+','+(c.lat-dl)+','+(c.lng+dg)+','+(c.lat+dl)+'/360x360.png?collection=naip&item='+encodeURIComponent(x.id)+'&assets=image&asset_bidx=image%7C1%2C2%2C3');
+    if(!im)return null;const cv=document.createElement('canvas');cv.width=cv.height=360;const g=cv.getContext('2d');g.drawImage(im,0,0,360,360);return{el:cv,d:x.d,to:x.d}}));
+  return out.filter(Boolean)}catch(e){return[]}}
 async function anomalyAll(cands,P){const btn=$('anom');if(btn)btn.disabled=true;const ctx=window.__AS2ctx,since=$('date').value||'',n=Math.min(15,cands.length);
   for(let i=0;i<n;i++){const c=cands[i];if(c.anom)continue;
-    try{const fr=await esriFrames(c,(k,t,f)=>status('Photo check: spot '+(i+1)+' of '+n+' · photo date '+k+' of '+t+' · '+f+' different photos'));c.anom=anomalyScore(c,fr,ctx,since)}
+    try{const fr=await esriFrames(c,(k,t,f)=>status('Photo check: spot '+(i+1)+' of '+n+' · Esri photo date '+k+' of '+t));const a1=anomalyScore(c,fr,ctx,since);
+      status('Photo check: spot '+(i+1)+' of '+n+' · USDA photo flights…');const nf=await naipFrames(c);const a2=nf.length>=2?anomalyScore(c,nf,ctx,since):null;
+      if(a2){a2.text=a2.text.replace('📷 Photo check','📷 USDA photo check (real flight dates)');a1.text=a1.text.replace('📷 Photo check','📷 Esri photo check')}
+      c.anom=a2&&(a2.boost>a1.boost)?{...a2,text:a2.text+'<br>'+a1.text}:{...a1,skip:a1.skip||(a2&&a2.skip),text:a1.text+(a2?'<br>'+a2.text:'')}}
     catch(e){c.anom={boost:0,text:'📷 Photo check could not run for this spot.'}}}
   render(cands,P);const skipped=cands.slice(0,n).filter(c=>c.anom&&c.anom.skip).length;const flagged=cands.filter(c=>c.anom&&c.anom.boost).length;
   status('Photo check done for the top '+n+' spots. '+flagged+' spot(s) flagged as possible other vehicles (listed at the top). The ranking did not change. '+(skipped?skipped+' spot(s) skipped because the mapped water did not look like water in the photos. ':'')+''+(since?'Only changes in photos published after the date missing were counted. ':'')+'Note: photo dates are when Esri published them.')}
